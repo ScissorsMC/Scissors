@@ -1,0 +1,161 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Telesphoreo <me@telesphoreo.me>
+Date: Sat, 12 Dec 2026 00:31:01 -0500
+Subject: [PATCH] Clamp oversized item stacks instead of deleting valid items
+
+Oversized stack counts on otherwise valid items (such as 64 unstackable diamond swords) should be clamped to the item's max stack size rather than deleting the entire stack during creative or nested-item sanitation. Items with invalid components are still rejected.
+
+diff --git a/net/minecraft/server/network/ServerGamePacketListenerImpl.java b/net/minecraft/server/network/ServerGamePacketListenerImpl.java
+index ca8457685a2f9e7955b6e56367fcab3a90b4d575..773110f9a901c97ebfcab8ddd997d707e51a99d8 100644
+--- a/net/minecraft/server/network/ServerGamePacketListenerImpl.java
++++ b/net/minecraft/server/network/ServerGamePacketListenerImpl.java
+@@ -3583,16 +3583,26 @@ public class ServerGamePacketListenerImpl
+             // Scissors start - eliminate unsafe data from creative items; saved toolbars are client-side and bypass /give validation
+             // Strip known client-dangerous data and fully reject items that are still invalid, so exploit payloads never enter the inventory.
+             // Track whether we altered the client's item: if we did, the client is holding a copy the server does not have and must be corrected below.
+-            ItemStack sanitizedItem = ItemStack.sanitizeUnsafeData(itemStack);
+-            if (!sanitizedItem.isEmpty() && ItemStack.validateStrict(sanitizedItem).isError()) {
+-                sanitizedItem = ItemStack.EMPTY;
+-            }
++            ItemStack sanitizedItem = ItemStack.sanitizeCreativeItem(itemStack);
+             boolean itemSanitized = itemStack.wereComponentsSanitizedDuringDecode() || !ItemStack.matches(sanitizedItem, itemStack);
+             if (itemSanitized) {
+                 long now = Util.getMillis();
+                 if (now - this.lastUnsafeCreativeItemWarning >= UNSAFE_CREATIVE_ITEM_LOG_INTERVAL) {
+                     this.lastUnsafeCreativeItemWarning = now;
+-                    LOGGER.warn("Sanitized unsafe creative inventory item from {}", this.player.getScoreboardName());
++                    if (!itemStack.wereComponentsSanitizedDuringDecode()
++                        && !sanitizedItem.isEmpty()
++                        && ItemStack.isSameItemSameComponents(sanitizedItem, itemStack)
++                        && sanitizedItem.getCount() < itemStack.getCount()) {
++                        LOGGER.warn(
++                            "Clamped oversized creative inventory stack of {} from {} to {} for {}",
++                            sanitizedItem.typeHolder().getRegisteredName(),
++                            itemStack.getCount(),
++                            sanitizedItem.getCount(),
++                            this.player.getScoreboardName()
++                        );
++                    } else {
++                        LOGGER.warn("Sanitized unsafe creative inventory item from {}", this.player.getScoreboardName());
++                    }
+                 }
+             }
+             itemStack = sanitizedItem;
+@@ -3619,16 +3629,25 @@ public class ServerGamePacketListenerImpl
+                 itemStack = CraftItemStack.asNMSCopy(event.getCursor());
+                 // A plugin may replace the cursor during the event. Treat that result as a fresh ingress value;
+                 // event ALLOW may override normal inventory policy, but it must never override exploit sanitation.
+-                ItemStack sanitizedEventItem = ItemStack.sanitizeUnsafeData(itemStack);
+-                if (!sanitizedEventItem.isEmpty() && ItemStack.validateStrict(sanitizedEventItem).isError()) {
+-                    sanitizedEventItem = ItemStack.EMPTY;
+-                }
++                ItemStack sanitizedEventItem = ItemStack.sanitizeCreativeItem(itemStack);
+                 if (!ItemStack.matches(sanitizedEventItem, itemStack)) {
+                     itemSanitized = true;
+                     long now = Util.getMillis();
+                     if (now - this.lastUnsafeCreativeItemWarning >= UNSAFE_CREATIVE_ITEM_LOG_INTERVAL) {
+                         this.lastUnsafeCreativeItemWarning = now;
+-                        LOGGER.warn("Sanitized unsafe creative inventory event item for {}", this.player.getScoreboardName());
++                        if (!sanitizedEventItem.isEmpty()
++                            && ItemStack.isSameItemSameComponents(sanitizedEventItem, itemStack)
++                            && sanitizedEventItem.getCount() < itemStack.getCount()) {
++                            LOGGER.warn(
++                                "Clamped oversized creative inventory event stack of {} from {} to {} for {}",
++                                sanitizedEventItem.typeHolder().getRegisteredName(),
++                                itemStack.getCount(),
++                                sanitizedEventItem.getCount(),
++                                this.player.getScoreboardName()
++                            );
++                        } else {
++                            LOGGER.warn("Sanitized unsafe creative inventory event item for {}", this.player.getScoreboardName());
++                        }
+                     }
+                 }
+                 itemStack = sanitizedEventItem;
+diff --git a/net/minecraft/world/item/ItemStack.java b/net/minecraft/world/item/ItemStack.java
+index b66e1a2293301de36269dac510a3c48f16f510a5..530e21acdbd3d85eb6d862f2acd170fdcccab831 100644
+--- a/net/minecraft/world/item/ItemStack.java
++++ b/net/minecraft/world/item/ItemStack.java
+@@ -600,16 +600,32 @@ public final class ItemStack implements DataComponentHolder, ItemInstance {
+         }
+     }
+ 
+-    private static boolean isValidNestedItem(final ItemStackTemplate item) {
+-        return !validateComponents(item).isError() && item.count() <= item.getMaxStackSize();
++    // Scissors start - clamp benign oversized stacks instead of deleting valid items
++    public static ItemStack sanitizeCreativeItem(final ItemStack itemStack) {
++        ItemStack sanitized = sanitizeUnsafeData(itemStack);
++        if (sanitized.isEmpty()) {
++            return sanitized;
++        }
++        int maxStackSize = sanitized.getMaxStackSize();
++        if (sanitized.getCount() > maxStackSize) {
++            sanitized = maxStackSize > 0 ? sanitized.copyWithCount(maxStackSize) : ItemStack.EMPTY;
++        }
++        if (!sanitized.isEmpty() && validateStrict(sanitized).isError()) {
++            return ItemStack.EMPTY;
++        }
++        return sanitized;
+     }
+ 
+-    // Returns a sanitized copy with invalid entries dropped, or null when every entry is already safe.
++    private static boolean hasValidNestedComponents(final ItemStackTemplate item) {
++        return !validateComponents(item).isError() && item.getMaxStackSize() > 0;
++    }
++
++    // Returns a sanitized copy with invalid entries dropped and oversized valid stacks clamped, or null when unchanged.
+     private static @Nullable List<ItemStackTemplate> filterValidNestedItems(final List<ItemStackTemplate> items) {
+         List<ItemStackTemplate> valid = null;
+         for (int i = 0; i < items.size(); i++) {
+             ItemStackTemplate item = items.get(i);
+-            boolean ok = isValidNestedItem(item);
++            boolean ok = hasValidNestedComponents(item);
+             ItemStackTemplate sanitized = ok ? sanitizeNestedItem(item) : null;
+             if ((!ok || sanitized != item) && valid == null) {
+                 valid = new java.util.ArrayList<>(items.subList(0, i));
+@@ -622,21 +638,31 @@ public final class ItemStack implements DataComponentHolder, ItemInstance {
+     }
+ 
+     private static @Nullable ItemStackTemplate sanitizeNestedItem(final ItemStackTemplate item) {
+-        ItemStack created = item.create();
++        int maxStackSize = item.getMaxStackSize();
++        ItemStackTemplate clamped = item.count() > maxStackSize ? item.withCount(maxStackSize) : item;
++        ItemStack created = clamped.create();
++        if (created.isEmpty()) {
++            return null;
++        }
+         ItemStack sanitized = sanitizeUnsafeData(created);
+-        return sanitized == created ? item : ItemStackTemplate.fromNonEmptyStack(sanitized);
++        return sanitized == created ? clamped : ItemStackTemplate.fromNonEmptyStack(sanitized);
+     }
+ 
+-    // Returns a rebuilt container with invalid slots cleared and unsafe slots sanitized, or null when unchanged.
++    // Returns a rebuilt container with invalid slots cleared and oversized/unsafe slots sanitized, or null when unchanged.
+     private static @Nullable ItemContainerContents filterValidContainer(final ItemContainerContents container) {
+         List<Optional<ItemStackTemplate>> slots = container.items;
+         List<ItemStack> rebuilt = null;
+         for (int i = 0; i < slots.size(); i++) {
+             Optional<ItemStackTemplate> slot = slots.get(i);
+-            boolean ok = slot.isEmpty() || isValidNestedItem(slot.get());
+-            ItemStack original = ok ? slot.map(ItemStackTemplate::create).orElse(ItemStack.EMPTY) : ItemStack.EMPTY;
++            ItemStackTemplate entry = slot.orElse(null);
++            boolean ok = entry == null || hasValidNestedComponents(entry);
++            ItemStackTemplate clamped = ok && entry != null && entry.count() > entry.getMaxStackSize()
++                ? entry.withCount(entry.getMaxStackSize())
++                : entry;
++            ItemStack original = ok && clamped != null ? clamped.create() : ItemStack.EMPTY;
+             ItemStack sanitized = original.isEmpty() ? original : sanitizeUnsafeData(original);
+-            if ((!ok || sanitized != original) && rebuilt == null) {
++            boolean changed = !ok || clamped != entry || sanitized != original;
++            if (changed && rebuilt == null) {
+                 rebuilt = new java.util.ArrayList<>();
+                 for (int j = 0; j < i; j++) {
+                     rebuilt.add(slots.get(j).map(ItemStackTemplate::create).orElse(ItemStack.EMPTY));
+@@ -648,6 +674,7 @@ public final class ItemStack implements DataComponentHolder, ItemInstance {
+         }
+         return rebuilt == null ? null : ItemContainerContents.fromItems(rebuilt);
+     }
++    // Scissors end - clamp benign oversized stacks instead of deleting valid items
+     // Scissors end - eliminate unsafe item data before it reaches clients
+ 
+     public boolean isEmpty() {
