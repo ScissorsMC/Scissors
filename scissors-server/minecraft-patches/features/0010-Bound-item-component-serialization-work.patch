@@ -6,7 +6,7 @@ Subject: [PATCH] Bound item component serialization work
 Reject or strip component values whose encoded structure exceeds a shared complexity budget before codec traversal can stall the server. Apply the same rule to persistent and network boundaries so alternate component carriers cannot bypass it.
 
 diff --git a/net/minecraft/core/component/DataComponentPatch.java b/net/minecraft/core/component/DataComponentPatch.java
-index 0926a435ce2ddd0373e0ed2dbf8c502546d9023e..361d336db298046e25e52db00f8fba474a61ec5a 100644
+index 99668e7ac52fa079d7a475ff3fc3b63c566b2d63..8202975a9668e137b2825bf7510b3221841bdf4b 100644
 --- a/net/minecraft/core/component/DataComponentPatch.java
 +++ b/net/minecraft/core/component/DataComponentPatch.java
 @@ -1,25 +1,46 @@
@@ -402,10 +402,10 @@ index 0926a435ce2ddd0373e0ed2dbf8c502546d9023e..361d336db298046e25e52db00f8fba47
  
      public static DataComponentPatch.Builder builder() {
 diff --git a/net/minecraft/server/network/ServerGamePacketListenerImpl.java b/net/minecraft/server/network/ServerGamePacketListenerImpl.java
-index 4514276f510d6527ed8b2ca4f142c026e7d73c13..6724ee8312541cea57df87c65c37d053e5d7990e 100644
+index f5523403cdc35b90a5b965176d8af2536092a1b3..8d0099eaacf376198d79e76df5d4e6fb911a0437 100644
 --- a/net/minecraft/server/network/ServerGamePacketListenerImpl.java
 +++ b/net/minecraft/server/network/ServerGamePacketListenerImpl.java
-@@ -3649,7 +3649,7 @@ public class ServerGamePacketListenerImpl
+@@ -3659,7 +3659,7 @@ public class ServerGamePacketListenerImpl
              if (!sanitizedItem.isEmpty() && ItemStack.validateStrict(sanitizedItem).isError()) {
                  sanitizedItem = ItemStack.EMPTY;
              }

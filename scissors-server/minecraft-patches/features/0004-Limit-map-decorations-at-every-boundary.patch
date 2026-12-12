@@ -174,7 +174,7 @@ index 4b6d7817847a3105c744723c85b1cf9955b3847e..73e9ee313b00dfaa0776cdf84605807d
          return new MapDecorations(Util.copyAndPut(this.decorations, id, entry));
      }
 diff --git a/net/minecraft/world/level/saveddata/maps/MapItemSavedData.java b/net/minecraft/world/level/saveddata/maps/MapItemSavedData.java
-index 1c8b9c0a1f615dedca9028379a1d8f60e9c39947..7dc46e452a9171a7881be6fe8ba2343fad398f1d 100644
+index b3ea13a6ae4496645c52e8c88ef3faa2e966cbc4..ca7c4f12c8113fe877d90da7001765618ac8a61d 100644
 --- a/net/minecraft/world/level/saveddata/maps/MapItemSavedData.java
 +++ b/net/minecraft/world/level/saveddata/maps/MapItemSavedData.java
 @@ -3,6 +3,7 @@ package net.minecraft.world.level.saveddata.maps;
@@ -196,15 +196,15 @@ index 1c8b9c0a1f615dedca9028379a1d8f60e9c39947..7dc46e452a9171a7881be6fe8ba2343f
      private static final int MAP_SIZE = 128;
      private static final int HALF_MAP_SIZE = 64;
      public static final int MAX_SCALE = 4;
-@@ -75,6 +78,7 @@ public class MapItemSavedData extends SavedData {
-     public final Map<String, MapDecoration> decorations = Maps.newLinkedHashMap();
+@@ -76,6 +79,7 @@ public class MapItemSavedData extends SavedData {
      private final Map<String, MapFrame> frameMarkers = Maps.newHashMap();
      private int trackedDecorationCount;
+     private final java.util.Set<String> hiddenPlayerMarkers = new java.util.HashSet<>(); // Paper - Rework map holder tracking
 +    private boolean loggedDecorationLimit; // Scissors - avoid repeatedly logging the same stored map payload
  
      // CraftBukkit start
      public final org.bukkit.craftbukkit.map.CraftMapView mapView;
-@@ -300,6 +304,22 @@ public class MapItemSavedData extends SavedData {
+@@ -393,6 +397,22 @@ public class MapItemSavedData extends SavedData {
          final double yRot,
          final @Nullable Component name
      ) {

@@ -30,10 +30,10 @@ index 8202975a9668e137b2825bf7510b3221841bdf4b..99ddcd8070133857bbd889c8bce1bc39
  
              @Override
 diff --git a/net/minecraft/server/level/ServerPlayer.java b/net/minecraft/server/level/ServerPlayer.java
-index 1137be30f125cb79f05f3e5c104cdf8cca979ff1..6b6fa449ee5a2cb2fdd88bee58b73496b10b93c8 100644
+index 3858cc2c5a6af580696525b0d4d57afbd7c31daf..bc64c9b4801ac34eda43e1a2d270d268962645a6 100644
 --- a/net/minecraft/server/level/ServerPlayer.java
 +++ b/net/minecraft/server/level/ServerPlayer.java
-@@ -2214,6 +2214,7 @@ public class ServerPlayer extends Player implements ca.spottedleaf.moonrise.patc
+@@ -2218,6 +2218,7 @@ public class ServerPlayer extends Player implements ca.spottedleaf.moonrise.patc
      }
  
      public void restoreFrom(final ServerPlayer oldPlayer, final boolean restoreAll) {
@@ -162,7 +162,7 @@ index 82fb9b7092ee37bb4b46ad9a352df64821259ddc..833fd1c795c88e098176bba10363edb2
  
          this.setDirty();
 diff --git a/net/minecraft/world/entity/player/Player.java b/net/minecraft/world/entity/player/Player.java
-index 4ba3fb85b0473b4e7aa237701034d25f84e955cd..c9e686c91cf44d289bbe6fc1a57aef1b0feadc0f 100644
+index 61609199068ac89ee4fcb9890fa75c720b6c0408..0f8240b44a33d00a6af10756d94ca745a52a6480 100644
 --- a/net/minecraft/world/entity/player/Player.java
 +++ b/net/minecraft/world/entity/player/Player.java
 @@ -149,6 +149,11 @@ public abstract class Player extends Avatar implements ContainerUser {
@@ -175,9 +175,9 @@ index 4ba3fb85b0473b4e7aa237701034d25f84e955cd..c9e686c91cf44d289bbe6fc1a57aef1b
 +    private boolean loadingEquipment;
 +    private static final int MAX_RECOVERED_EQUIPMENT = 8; // Scissors - bound the saved recovery buffer
      protected PlayerEnderChestContainer enderChestInventory = new PlayerEnderChestContainer(this); // CraftBukkit - add "this" to constructor
-     public final InventoryMenu inventoryMenu;
-     public AbstractContainerMenu containerMenu;
-@@ -652,7 +657,21 @@ public abstract class Player extends Avatar implements ContainerUser {
+     // Paper start - Rework map holder tracking
+     // maps this player is subscribed to (a holder of), and the subset of those in their inventory or equipment
+@@ -690,7 +695,21 @@ public abstract class Player extends Avatar implements ContainerUser {
  
      @Override
      protected void readAdditionalSaveData(final ValueInput input) {
@@ -200,7 +200,7 @@ index 4ba3fb85b0473b4e7aa237701034d25f84e955cd..c9e686c91cf44d289bbe6fc1a57aef1b
          this.setUUID(this.gameProfile.id());
          this.inventory.load(input.listOrEmpty("Inventory", ItemStackWithSlot.CODEC));
          this.inventory.setSelectedSlot(input.getIntOr("SelectedItemSlot", 0));
-@@ -671,6 +690,7 @@ public abstract class Player extends Avatar implements ContainerUser {
+@@ -709,6 +728,7 @@ public abstract class Player extends Avatar implements ContainerUser {
          this.getAttribute(Attributes.MOVEMENT_SPEED).setBaseValue(this.abilities.getWalkingSpeed());
          this.enderChestInventory.fromSlots(input.listOrEmpty("EnderItems", ItemStackWithSlot.CODEC));
          this.setLastDeathLocation(input.read("LastDeathLocation", GlobalPos.CODEC));
@@ -208,7 +208,7 @@ index 4ba3fb85b0473b4e7aa237701034d25f84e955cd..c9e686c91cf44d289bbe6fc1a57aef1b
      }
  
      @Override
-@@ -689,6 +709,7 @@ public abstract class Player extends Avatar implements ContainerUser {
+@@ -727,6 +747,7 @@ public abstract class Player extends Avatar implements ContainerUser {
          output.store("abilities", Abilities.Packed.CODEC, this.abilities.pack());
          this.enderChestInventory.storeAsSlots(output.list("EnderItems", ItemStackWithSlot.CODEC));
          this.lastDeathLocation.ifPresent(pos -> output.store("LastDeathLocation", GlobalPos.CODEC, pos));
@@ -216,7 +216,7 @@ index 4ba3fb85b0473b4e7aa237701034d25f84e955cd..c9e686c91cf44d289bbe6fc1a57aef1b
      }
  
      @Override
-@@ -1986,7 +2007,42 @@ public abstract class Player extends Avatar implements ContainerUser {
+@@ -2024,7 +2045,42 @@ public abstract class Player extends Avatar implements ContainerUser {
      // Paper start - Force update attributes.
      @Override
      public void detectEquipmentUpdates() {
@@ -259,7 +259,7 @@ index 4ba3fb85b0473b4e7aa237701034d25f84e955cd..c9e686c91cf44d289bbe6fc1a57aef1b
  
          if (!io.papermc.paper.configuration.GlobalConfiguration.get().unsupportedSettings.updateEquipmentOnPlayerActions) {
              return;
-@@ -2004,6 +2060,61 @@ public abstract class Player extends Avatar implements ContainerUser {
+@@ -2042,6 +2098,61 @@ public abstract class Player extends Avatar implements ContainerUser {
      }
      // Paper end - Force update attributes.
  

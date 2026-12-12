@@ -6,10 +6,10 @@ Subject: [PATCH] Prevent duplicate UUID login crashes
 A non-player entity sharing a joining player's UUID must be discarded instead of cast to ServerPlayer. This removes the stored collision and lets the player connect without crashing the server.
 
 diff --git a/net/minecraft/server/level/ServerLevel.java b/net/minecraft/server/level/ServerLevel.java
-index 78a90480c02a09c63b745c3dd0c9159509532193..cdc1e68f94dc642d11772e20ae35a85e89c0ddcc 100644
+index 032af705f18c72daa94d6b9afd6bce991d0aa090..ac8a9d6d63c6d2ed7259654fc49f1541369585f6 100644
 --- a/net/minecraft/server/level/ServerLevel.java
 +++ b/net/minecraft/server/level/ServerLevel.java
-@@ -1626,9 +1626,16 @@ public class ServerLevel extends Level implements WorldGenLevel, ServerEntityGet
+@@ -1628,9 +1628,16 @@ public class ServerLevel extends Level implements WorldGenLevel, ServerEntityGet
      private void addPlayer(final ServerPlayer player) {
          Entity existing = this.getEntity(player.getUUID());
          if (existing != null) {
