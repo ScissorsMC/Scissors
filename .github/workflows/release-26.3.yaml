@@ -1,0 +1,97 @@
+# Publishes each push to a release branch. GitHub numbers runs per workflow file, so the run number gives each
+# Minecraft version its own strictly increasing build sequence. Pull requests and other branches build in build.yml
+# and never use a number.
+#
+# On a Minecraft update, copy this file to release-<version>.yaml, rename the workflow, and drop the build number
+# offset. Remove the old file from the branches that move to the new version; ver/<old version> keeps it.
+name: Release 26.3
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - master
+      - ver/*
+      - dev/*
+
+permissions:
+  contents: read
+
+# One release at a time, in run order, so builds reach Fill in number order.
+concurrency:
+  cancel-in-progress: false
+  group: ${{ github.workflow }}
+
+jobs:
+  release:
+    if: github.repository == 'ScissorsMC/Scissors'
+    runs-on: blacksmith-32vcpu-ubuntu-2404-arm
+    # Secrets live in the 'fill' environment, whose deployment branch policy only
+    # allows master, ver/* and dev/* — GitHub enforces that server-side, unlike the 'if' above.
+    environment: fill
+    steps:
+      - name: Set Build Environment
+        # Builds up to 16 were numbered by the retired build-numbers service, so the run number continues after
+        # them. Set before the first Gradle invocation so the Build and Publish steps see the same task inputs —
+        # otherwise publish rebuilds every jar with the build number. BUILD_STARTED_AT stamps the jar manifest's
+        # Build-Time (defaults to 1970 epoch otherwise) and the published build's timestamp in Fill.
+        run: |
+          echo "BUILD_NUMBER=$((16 + GITHUB_RUN_NUMBER))" >> "$GITHUB_ENV"
+          echo "BUILD_STARTED_AT=$(date -u +%Y-%m-%dT%H:%M:%SZ)" >> "$GITHUB_ENV"
+      - name: Checkout Git Repository
+        uses: actions/checkout@v7
+        with:
+          # Full history so publishToFill can gather the commits since the last published build
+          fetch-depth: 0
+      - name: Validate Publishing Version
+        shell: bash
+        run: |
+          version="$(sed -n 's/^mcVersion=//p' gradle.properties | tr -d '\r')"
+          # The run number belongs to this file, so its name, not the workflow name, decides which
+          # version's builds it may number.
+          workflow_file="${GITHUB_WORKFLOW_REF%@*}"
+          workflow_file="${workflow_file##*/}"
+          release="${workflow_file#release-}"
+          release="${release%.yaml}"
+          if [[ "$version" != "$release" ]]; then
+            echo "::error::$workflow_file numbers $release builds, but gradle.properties sets mcVersion=$version. Copy it to release-$version.yaml so $version gets its own build numbers."
+            exit 1
+          fi
+          if [[ "$GITHUB_REF_NAME" == ver/* && "$GITHUB_REF_NAME" != "ver/$version" ]]; then
+            echo "::error::Use ver/$version for this Minecraft version, not $GITHUB_REF_NAME."
+            exit 1
+          fi
+          if [[ "$GITHUB_REF_NAME" == dev/* && "$GITHUB_REF_NAME" != "dev/$version" ]]; then
+            echo "::error::Use dev/$version for this Minecraft version, not $GITHUB_REF_NAME."
+            exit 1
+          fi
+          channel="$(sed -n 's/^channel=//p' gradle.properties | tr -d '\r')"
+          if [[ "$GITHUB_REF_NAME" == dev/* && "$channel" != "ALPHA" && "$channel" != "BETA" ]]; then
+            echo "::error::Dev branches publish dev builds. Set channel to ALPHA or BETA in gradle.properties, not $channel."
+            exit 1
+          fi
+      - name: Set up JDK
+        uses: actions/setup-java@v5
+        with:
+          distribution: 'temurin'
+          java-version: '25'
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v6
+      - name: Configure Git User Details
+        # Auto maintenance detaches on Linux and can prune loose objects while paperweight copies a
+        # repository git just wrote to. Paperweight runs git gc itself, so the build does not need it.
+        run: |
+          git config --global user.email "actions@github.com" && git config --global user.name "Github Actions"
+          git config --global maintenance.auto false && git config --global gc.auto 0
+      - name: Apply Patches
+        run: ./gradlew applyAllPatches --stacktrace
+      - name: Build
+        # Runs before publish so a compile or test failure blocks the release.
+        # createPaperclipJar is the artifact fill publishes — building it here lets
+        # it assemble in parallel with the tests, leaving the publish step upload-only
+        run: ./gradlew build :scissors-server:createPaperclipJar --stacktrace
+      - name: Publish to Fill
+        env:
+          FILL_API_URL: ${{ secrets.FILL_API_URL }}
+          FILL_API_KEY: ${{ secrets.FILL_API_KEY }}
+        run: ./gradlew :scissors-server:publishToFill --stacktrace
